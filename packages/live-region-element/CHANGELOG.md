@@ -1,5 +1,11 @@
 # @primer/live-region-element
 
+## 0.8.3
+
+### Patch Changes
+
+- ef41b7f: LiveRegionElement: Safely handle announcements when existing elements lack current methods, and resolve announcement promises only after delivery, cancellation, or `clear()`
+
 ## 0.8.2
 
 ### Patch Changes
