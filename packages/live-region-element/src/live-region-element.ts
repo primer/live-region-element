@@ -225,7 +225,12 @@ class LiveRegionElement extends HTMLElement {
       this.#timeoutId = null
     }
     this.#pending = false
-    this.#queue.clear()
+
+    let message = this.#queue.pop()
+    while (message) {
+      message.deferred.resolve()
+      message = this.#queue.pop()
+    }
   }
 }
 

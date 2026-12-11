@@ -1,4 +1,4 @@
-import {afterEach, describe, test, expect, vi} from 'vitest'
+import {afterEach, beforeEach, describe, test, expect, vi} from 'vitest'
 import {announce, announceFromElement} from '../'
 import {LiveRegionElement} from '../live-region-element'
 
@@ -347,6 +347,74 @@ describe('Global announcements', () => {
       expect(completed).toHaveBeenCalledOnce()
       await vi.runAllTimersAsync()
       expect(liveRegion.getMessage()).toBe('')
+    })
+  })
+
+  describe.each(['announce', 'announceFromElement'] as const)('%s with a new live region', method => {
+    function startAnnouncement(delayMs?: number) {
+      if (method === 'announce') {
+        return announce('test', {delayMs})
+      }
+      const element = document.createElement('div')
+      element.textContent = 'test'
+      return announceFromElement(element, {delayMs})
+    }
+
+    function getLiveRegion() {
+      return document.querySelector('live-region') as LiveRegionElement
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.stubEnv('NODE_ENV', 'production')
+    })
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    test('waits for registration and delivery before completing', async () => {
+      const completed = vi.fn()
+      const announcement = startAnnouncement()
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(149)
+      expect(completed).not.toHaveBeenCalled()
+      expect(getLiveRegion().getMessage()).toBe('')
+
+      await vi.advanceTimersByTimeAsync(1)
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+      expect(getLiveRegion().getMessage()).toBe('test')
+    })
+
+    test('completes without delivering when canceled before registration', async () => {
+      const completed = vi.fn()
+      const announcement = startAnnouncement()
+      void announcement.then(completed)
+
+      announcement.cancel()
+      await vi.runAllTimersAsync()
+      await announcement
+
+      expect(completed).toHaveBeenCalledOnce()
+      expect(getLiveRegion().getMessage()).toBe('')
+    })
+
+    test('completes without delivering when a delayed message is canceled after registration', async () => {
+      const completed = vi.fn()
+      const announcement = startAnnouncement(1000)
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(500)
+      expect(completed).not.toHaveBeenCalled()
+
+      announcement.cancel()
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+
+      await vi.runAllTimersAsync()
+      expect(getLiveRegion().getMessage()).toBe('')
     })
   })
 })
