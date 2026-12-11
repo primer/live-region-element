@@ -1,4 +1,4 @@
-import {LiveRegionElement, type AnnounceOptions, type Cancelable} from './live-region-element'
+import {LiveRegionElement, getTextContent, type AnnounceOptions, type Cancelable} from './live-region-element'
 
 type GlobalAnnounceOptions = AnnounceOptions & {
   /**
@@ -29,7 +29,7 @@ export function announce(message: string, options: GlobalAnnounceOptions = {}): 
     }
 
     if (process.env.NODE_ENV === 'test') {
-      return liveRegion.announce(message, options)
+      return announceWithLiveRegion(liveRegion, message, options)
     }
 
     let canceled = false
@@ -39,7 +39,7 @@ export function announce(message: string, options: GlobalAnnounceOptions = {}): 
 
     const promise = wait(REGISTER_WAIT_MS).then(() => {
       if (!canceled) {
-        const result = liveRegion!.announce(message, options)
+        const result = announceWithLiveRegion(liveRegion!, message, options)
         cancel = result.cancel
         return result
       }
@@ -53,7 +53,7 @@ export function announce(message: string, options: GlobalAnnounceOptions = {}): 
     }
   }
 
-  return liveRegion.announce(message, options)
+  return announceWithLiveRegion(liveRegion, message, options)
 }
 
 /**
@@ -75,7 +75,7 @@ export function announceFromElement(
     }
 
     if (process.env.NODE_ENV === 'test') {
-      return liveRegion.announceFromElement(element, options)
+      return announceFromElementWithLiveRegion(liveRegion, element, options)
     }
 
     let canceled = false
@@ -85,7 +85,7 @@ export function announceFromElement(
 
     const promise = wait(REGISTER_WAIT_MS).then(() => {
       if (!canceled) {
-        const result = liveRegion!.announceFromElement(element, options)
+        const result = announceFromElementWithLiveRegion(liveRegion!, element, options)
         cancel = result.cancel
         return result
       }
@@ -99,7 +99,66 @@ export function announceFromElement(
     }
   }
 
-  return liveRegion.announceFromElement(element, options)
+  return announceFromElementWithLiveRegion(liveRegion, element, options)
+}
+
+// A `<live-region>` element may have been registered by an older or
+// incompatible copy of this package. In that case, the element may not
+// implement every method, or may return a legacy cancel function instead of a
+// `Cancelable` promise. These helpers check for each capability before using
+// it so that announcements never throw.
+function announceWithLiveRegion(
+  liveRegion: LiveRegionElement,
+  message: string,
+  options: GlobalAnnounceOptions,
+): Cancelable<Promise<void>> {
+  if (typeof liveRegion.announce !== 'function') {
+    return noopAnnouncement()
+  }
+  return normalizeAnnouncement(liveRegion.announce(message, options))
+}
+
+function announceFromElementWithLiveRegion(
+  liveRegion: LiveRegionElement,
+  element: HTMLElement,
+  options: GlobalAnnounceOptions,
+): Cancelable<Promise<void>> {
+  if (typeof liveRegion.announceFromElement === 'function') {
+    return normalizeAnnouncement(liveRegion.announceFromElement(element, options))
+  }
+
+  const textContent = getTextContent(element)
+  if (textContent === '') {
+    return noopAnnouncement()
+  }
+  return announceWithLiveRegion(liveRegion, textContent, options)
+}
+
+function normalizeAnnouncement(result: unknown): Cancelable<Promise<void>> {
+  // Versions before 0.5.0 return a cancel function from `announce()`
+  if (typeof result === 'function') {
+    const promise = Promise.resolve()
+    return {
+      ...promise,
+      cancel: () => {
+        result()
+      },
+    }
+  }
+
+  if (typeof result === 'object' && result !== null && typeof (result as {cancel?: unknown}).cancel === 'function') {
+    return result as Cancelable<Promise<void>>
+  }
+
+  return noopAnnouncement()
+}
+
+function noopAnnouncement(): Cancelable<Promise<void>> {
+  const promise = Promise.resolve()
+  return {
+    ...promise,
+    cancel: () => {},
+  }
 }
 
 function findLiveRegion(from?: HTMLElement): LiveRegionElement | null {

@@ -1,4 +1,4 @@
-import {afterEach, describe, test, expect} from 'vitest'
+import {afterEach, describe, test, expect, vi} from 'vitest'
 import {announce, announceFromElement} from '../'
 import {LiveRegionElement} from '../live-region-element'
 
@@ -187,6 +187,107 @@ describe('Global announcements', () => {
 
       const globalLiveRegion = document.getElementById('global-live-region') as LiveRegionElement
       expect(globalLiveRegion.getMessage('polite')).toBe('test')
+    })
+  })
+
+  describe('incompatible <live-region> elements', () => {
+    // Simulates a `<live-region>` element that an older or incompatible copy of
+    // this package registered first
+    function removeMethods(target: object, methods: Array<'announce' | 'announceFromElement'>) {
+      for (const method of methods) {
+        Object.defineProperty(target, method, {configurable: true, value: undefined})
+      }
+    }
+
+    function createLiveRegion() {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      document.body.appendChild(liveRegion)
+      return liveRegion
+    }
+
+    test('announce() does not throw when the live region does not support announce()', () => {
+      const liveRegion = createLiveRegion()
+      removeMethods(liveRegion, ['announce'])
+
+      const result = announce('test')
+
+      expect(result.cancel).toBeTypeOf('function')
+      expect(() => result.cancel()).not.toThrow()
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
+    test('announceFromElement() announces the text of the element when the live region does not support announceFromElement()', () => {
+      const liveRegion = createLiveRegion()
+      removeMethods(liveRegion, ['announceFromElement'])
+      const element = document.createElement('div')
+      element.textContent = ' test '
+
+      const result = announceFromElement(element, {politeness: 'assertive'})
+
+      expect(result.cancel).toBeTypeOf('function')
+      expect(liveRegion.getMessage('assertive')).toBe('test')
+    })
+
+    test('announceFromElement() does not announce an element without text when the live region does not support announceFromElement()', () => {
+      const liveRegion = createLiveRegion()
+      removeMethods(liveRegion, ['announceFromElement'])
+      const announceSpy = vi.spyOn(liveRegion, 'announce')
+
+      const result = announceFromElement(document.createElement('div'))
+
+      expect(() => result.cancel()).not.toThrow()
+      expect(announceSpy).not.toHaveBeenCalled()
+    })
+
+    test('announceFromElement() does not throw when the live region does not support any announce methods', () => {
+      const liveRegion = createLiveRegion()
+      removeMethods(liveRegion, ['announce', 'announceFromElement'])
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const result = announceFromElement(element)
+
+      expect(result.cancel).toBeTypeOf('function')
+      expect(() => result.cancel()).not.toThrow()
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
+    test('announce() supports a live region that returns a cancel function', () => {
+      const liveRegion = createLiveRegion()
+      const cancel = vi.fn()
+      Object.defineProperty(liveRegion, 'announce', {configurable: true, value: () => cancel})
+
+      const result = announce('test')
+      result.cancel()
+
+      expect(cancel).toHaveBeenCalledOnce()
+    })
+
+    test('announce() does not throw when a new live region does not support announce()', () => {
+      const original = Object.getOwnPropertyDescriptor(LiveRegionElement.prototype, 'announce')!
+      removeMethods(LiveRegionElement.prototype, ['announce'])
+
+      try {
+        expect(() => announce('test')).not.toThrow()
+      } finally {
+        Object.defineProperty(LiveRegionElement.prototype, 'announce', original)
+      }
+    })
+
+    test('announceFromElement() falls back to announce() when a new live region does not support announceFromElement()', () => {
+      const original = Object.getOwnPropertyDescriptor(LiveRegionElement.prototype, 'announceFromElement')!
+      removeMethods(LiveRegionElement.prototype, ['announceFromElement'])
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      try {
+        announceFromElement(element)
+      } finally {
+        Object.defineProperty(LiveRegionElement.prototype, 'announceFromElement', original)
+      }
+
+      const liveRegion = document.querySelector('live-region') as LiveRegionElement
+      expect(liveRegion.getMessage('polite')).toBe('test')
     })
   })
 })

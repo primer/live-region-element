@@ -326,5 +326,5 @@ export function compareMessages(a: Message, b: Message): Order {
 
 function noop() {}
 
-export {LiveRegionElement, templateContent}
+export {LiveRegionElement, getTextContent, templateContent}
 export type {AnnounceOptions, Cancelable}
