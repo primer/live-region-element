@@ -1,4 +1,4 @@
-import {afterEach, describe, test, expect} from 'vitest'
+import {afterEach, describe, test, expect, vi} from 'vitest'
 import {announce, announceFromElement} from '../'
 import {LiveRegionElement} from '../live-region-element'
 
@@ -8,6 +8,31 @@ describe('Global announcements', () => {
   })
 
   describe('announce()', () => {
+    test('handles a live region without `announce()`', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperty(liveRegion, 'announce', {configurable: true, value: undefined})
+      document.body.appendChild(liveRegion)
+
+      const announcement = announce('test', {from: liveRegion})
+      announcement.cancel()
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
+    test('preserves cancellation callbacks from legacy `announce()` methods', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      const cancel = vi.fn()
+      Object.defineProperty(liveRegion, 'announce', {configurable: true, value: cancel})
+      document.body.appendChild(liveRegion)
+
+      const announcement = announce('test', {from: liveRegion})
+      announcement.cancel()
+      await announcement
+
+      expect(cancel).toHaveBeenCalledOnce()
+    })
+
     test('announces with an existing live region', () => {
       const liveRegion = document.createElement('live-region') as LiveRegionElement
       document.body.appendChild(liveRegion)
@@ -137,6 +162,38 @@ describe('Global announcements', () => {
   })
 
   describe('announceFromElement()', () => {
+    test('falls back to `announce()` when an existing live region lacks `announceFromElement()`', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperty(liveRegion, 'announceFromElement', {configurable: true, value: undefined})
+      document.body.appendChild(liveRegion)
+
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const announcement = announceFromElement(element, {from: liveRegion})
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('test')
+    })
+
+    test('does not throw when an existing live region lacks both announcement methods', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperties(liveRegion, {
+        announce: {configurable: true, value: undefined},
+        announceFromElement: {configurable: true, value: undefined},
+      })
+      document.body.appendChild(liveRegion)
+
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const announcement = announceFromElement(element, {from: liveRegion})
+      announcement.cancel()
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
     test('announceFromElement()', () => {
       const element = document.createElement('div')
       element.textContent = 'test'

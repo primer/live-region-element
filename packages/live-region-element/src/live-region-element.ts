@@ -234,7 +234,7 @@ class LiveRegionElement extends HTMLElement {
   }
 }
 
-function getTextContent(element: HTMLElement): string {
+export function getTextContent(element: HTMLElement): string {
   let value: string | null = ''
 
   if (element.hasAttribute('aria-label')) {

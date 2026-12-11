@@ -1,4 +1,4 @@
-import {LiveRegionElement, type AnnounceOptions, type Cancelable} from './live-region-element'
+import {LiveRegionElement, getTextContent, type AnnounceOptions, type Cancelable} from './live-region-element'
 
 type GlobalAnnounceOptions = AnnounceOptions & {
   /**
@@ -28,32 +28,12 @@ export function announce(message: string, options: GlobalAnnounceOptions = {}): 
       container.appendChild(liveRegion)
     }
 
-    if (process.env.NODE_ENV === 'test') {
-      return liveRegion.announce(message, options)
-    }
-
-    let canceled = false
-    let cancel = () => {
-      canceled = true
-    }
-
-    const promise = wait(REGISTER_WAIT_MS).then(() => {
-      if (!canceled) {
-        const result = liveRegion!.announce(message, options)
-        cancel = result.cancel
-        return result
-      }
-    })
-
-    return {
-      ...promise,
-      cancel: () => {
-        cancel()
-      },
-    }
+    return process.env.NODE_ENV === 'test'
+      ? announceOnLiveRegion(liveRegion, message, options)
+      : announceAfterRegistration(() => announceOnLiveRegion(liveRegion!, message, options))
   }
 
-  return liveRegion.announce(message, options)
+  return announceOnLiveRegion(liveRegion, message, options)
 }
 
 /**
@@ -74,32 +54,82 @@ export function announceFromElement(
       container.appendChild(liveRegion)
     }
 
-    if (process.env.NODE_ENV === 'test') {
-      return liveRegion.announceFromElement(element, options)
-    }
-
-    let canceled = false
-    let cancel = () => {
-      canceled = true
-    }
-
-    const promise = wait(REGISTER_WAIT_MS).then(() => {
-      if (!canceled) {
-        const result = liveRegion!.announceFromElement(element, options)
-        cancel = result.cancel
-        return result
-      }
-    })
-
-    return {
-      ...promise,
-      cancel: () => {
-        cancel()
-      },
-    }
+    return process.env.NODE_ENV === 'test'
+      ? announceElementOnLiveRegion(liveRegion, element, options)
+      : announceAfterRegistration(() => announceElementOnLiveRegion(liveRegion!, element, options))
   }
 
-  return liveRegion.announceFromElement(element, options)
+  return announceElementOnLiveRegion(liveRegion, element, options)
+}
+
+function announceOnLiveRegion(
+  liveRegion: LiveRegionElement,
+  message: string,
+  options: GlobalAnnounceOptions,
+): Cancelable<Promise<void>> {
+  if (typeof liveRegion.announce !== 'function') {
+    return createEmptyAnnouncement()
+  }
+
+  return normalizeAnnouncement(liveRegion.announce(message, options))
+}
+
+function announceElementOnLiveRegion(
+  liveRegion: LiveRegionElement,
+  element: HTMLElement,
+  options: GlobalAnnounceOptions,
+): Cancelable<Promise<void>> {
+  if (typeof liveRegion.announceFromElement === 'function') {
+    return normalizeAnnouncement(liveRegion.announceFromElement(element, options))
+  }
+
+  const message = getTextContent(element)
+  return message ? announceOnLiveRegion(liveRegion, message, options) : createEmptyAnnouncement()
+}
+
+function normalizeAnnouncement(value: unknown): Cancelable<Promise<void>> {
+  const cancel =
+    typeof value === 'function'
+      ? value
+      : typeof value === 'object' && value !== null
+        ? Reflect.get(value, 'cancel')
+        : null
+  const cancelThisArg = typeof value === 'object' && value !== null ? value : undefined
+
+  return Object.assign(waitForAnnouncement(value), {
+    cancel: () => {
+      if (typeof cancel === 'function') {
+        Reflect.apply(cancel, cancelThisArg, [])
+      }
+    },
+  })
+}
+
+function createEmptyAnnouncement(): Cancelable<Promise<void>> {
+  return Object.assign(Promise.resolve(), {cancel: noop})
+}
+
+async function waitForAnnouncement(value: unknown): Promise<void> {
+  await value
+}
+
+function announceAfterRegistration(announce: () => Cancelable<Promise<void>>): Cancelable<Promise<void>> {
+  let canceled = false
+  let announcement: Cancelable<Promise<void>> | null = null
+
+  const promise = wait(REGISTER_WAIT_MS).then(async () => {
+    if (!canceled) {
+      announcement = announce()
+      await announcement
+    }
+  })
+
+  return Object.assign(promise, {
+    cancel: () => {
+      canceled = true
+      announcement?.cancel()
+    },
+  })
 }
 
 function findLiveRegion(from?: HTMLElement): LiveRegionElement | null {
@@ -176,3 +206,5 @@ function wait(ms: number) {
     setTimeout(resolve, ms)
   })
 }
+
+function noop() {}
