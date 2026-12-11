@@ -116,13 +116,12 @@ class LiveRegionElement extends HTMLElement {
     this.#queue.insert(item)
     this.#performWork()
 
-    return {
-      ...deferred.getPromise(),
+    return Object.assign(deferred.getPromise(), {
       cancel: () => {
         this.#queue.delete(item)
         deferred.resolve()
       },
-    }
+    })
   }
 
   /**
@@ -131,14 +130,10 @@ class LiveRegionElement extends HTMLElement {
    */
   public announceFromElement(element: HTMLElement, options?: AnnounceOptions): Cancelable<Promise<void>> {
     const textContent = getTextContent(element)
-    if (textContent !== '') {
+    if (textContent !== '' && typeof this.announce === 'function') {
       return this.announce(textContent, options)
     }
-    const promise = Promise.resolve()
-    return {
-      ...promise,
-      cancel: noop,
-    }
+    return Object.assign(Promise.resolve(), {cancel: noop})
   }
 
   #performWork() {
@@ -230,11 +225,16 @@ class LiveRegionElement extends HTMLElement {
       this.#timeoutId = null
     }
     this.#pending = false
-    this.#queue.clear()
+
+    let message = this.#queue.pop()
+    while (message) {
+      message.deferred.resolve()
+      message = this.#queue.pop()
+    }
   }
 }
 
-function getTextContent(element: HTMLElement): string {
+export function getTextContent(element: HTMLElement): string {
   let value: string | null = ''
 
   if (element.hasAttribute('aria-label')) {

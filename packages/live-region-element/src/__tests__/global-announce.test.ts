@@ -1,13 +1,40 @@
-import {afterEach, describe, test, expect} from 'vitest'
+import {afterEach, beforeEach, describe, test, expect, vi} from 'vitest'
 import {announce, announceFromElement} from '../'
 import {LiveRegionElement} from '../live-region-element'
 
 describe('Global announcements', () => {
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.useRealTimers()
   })
 
   describe('announce()', () => {
+    test('handles a live region without `announce()`', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperty(liveRegion, 'announce', {configurable: true, value: undefined})
+      document.body.appendChild(liveRegion)
+
+      const announcement = announce('test', {from: liveRegion})
+      announcement.cancel()
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
+    test('preserves cancellation callbacks from legacy `announce()` methods', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      const cancel = vi.fn()
+      Object.defineProperty(liveRegion, 'announce', {configurable: true, value: () => cancel})
+      document.body.appendChild(liveRegion)
+
+      const announcement = announce('test', {from: liveRegion})
+      expect(cancel).not.toHaveBeenCalled()
+      announcement.cancel()
+      await announcement
+
+      expect(cancel).toHaveBeenCalledOnce()
+    })
+
     test('announces with an existing live region', () => {
       const liveRegion = document.createElement('live-region') as LiveRegionElement
       document.body.appendChild(liveRegion)
@@ -137,6 +164,73 @@ describe('Global announcements', () => {
   })
 
   describe('announceFromElement()', () => {
+    test('handles the built-in `announceFromElement()` when only `announce()` is missing', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperty(liveRegion, 'announce', {configurable: true, value: undefined})
+      document.body.appendChild(liveRegion)
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const announcement = announceFromElement(element)
+      announcement.cancel()
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
+    test('uses a standalone legacy `announceFromElement()` without `announce()`', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      const cancel = vi.fn()
+      const legacyAnnounce = vi.fn(() => cancel)
+      Object.defineProperties(liveRegion, {
+        announce: {configurable: true, value: undefined},
+        announceFromElement: {configurable: true, value: legacyAnnounce},
+      })
+      document.body.appendChild(liveRegion)
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const announcement = announceFromElement(element)
+      expect(legacyAnnounce).toHaveBeenCalledWith(element, {})
+      expect(cancel).not.toHaveBeenCalled()
+      announcement.cancel()
+      await announcement
+
+      expect(cancel).toHaveBeenCalledOnce()
+    })
+
+    test('falls back to `announce()` when an existing live region lacks `announceFromElement()`', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperty(liveRegion, 'announceFromElement', {configurable: true, value: undefined})
+      document.body.appendChild(liveRegion)
+
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const announcement = announceFromElement(element, {from: liveRegion})
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('test')
+    })
+
+    test('does not throw when an existing live region lacks both announcement methods', async () => {
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      Object.defineProperties(liveRegion, {
+        announce: {configurable: true, value: undefined},
+        announceFromElement: {configurable: true, value: undefined},
+      })
+      document.body.appendChild(liveRegion)
+
+      const element = document.createElement('div')
+      element.textContent = 'test'
+
+      const announcement = announceFromElement(element, {from: liveRegion})
+      announcement.cancel()
+      await announcement
+
+      expect(liveRegion.getMessage('polite')).toBe('')
+    })
+
     test('announceFromElement()', () => {
       const element = document.createElement('div')
       element.textContent = 'test'
@@ -187,6 +281,140 @@ describe('Global announcements', () => {
 
       const globalLiveRegion = document.getElementById('global-live-region') as LiveRegionElement
       expect(globalLiveRegion.getMessage('polite')).toBe('test')
+    })
+  })
+
+  describe.each(['announce', 'announceFromElement'] as const)('%s completion', method => {
+    function startAnnouncement(delayMs?: number) {
+      if (method === 'announce') {
+        return announce('test', {delayMs})
+      }
+      const element = document.createElement('div')
+      element.textContent = 'test'
+      return announceFromElement(element, {delayMs})
+    }
+
+    test('waits until a delayed announcement is delivered', async () => {
+      vi.useFakeTimers()
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      document.body.appendChild(liveRegion)
+      const completed = vi.fn()
+      const announcement = startAnnouncement(1000)
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(999)
+      expect(completed).not.toHaveBeenCalled()
+      expect(liveRegion.getMessage()).toBe('')
+
+      await vi.advanceTimersByTimeAsync(1)
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+      expect(liveRegion.getMessage()).toBe('test')
+    })
+
+    test('waits until a queued announcement is delivered', async () => {
+      vi.useFakeTimers()
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      liveRegion.delay = 150
+      document.body.appendChild(liveRegion)
+      liveRegion.announce('first')
+      const completed = vi.fn()
+      const announcement = startAnnouncement()
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(149)
+      expect(completed).not.toHaveBeenCalled()
+      expect(liveRegion.getMessage()).toBe('first')
+
+      await vi.advanceTimersByTimeAsync(1)
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+      expect(liveRegion.getMessage()).toBe('test')
+    })
+
+    test('completes a canceled announcement without delivering it', async () => {
+      vi.useFakeTimers()
+      const liveRegion = document.createElement('live-region') as LiveRegionElement
+      document.body.appendChild(liveRegion)
+      const completed = vi.fn()
+      const announcement = startAnnouncement(1000)
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(500)
+      expect(completed).not.toHaveBeenCalled()
+      announcement.cancel()
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+      await vi.runAllTimersAsync()
+      expect(liveRegion.getMessage()).toBe('')
+    })
+  })
+
+  describe.each(['announce', 'announceFromElement'] as const)('%s with a new live region', method => {
+    function startAnnouncement(delayMs?: number) {
+      if (method === 'announce') {
+        return announce('test', {delayMs})
+      }
+      const element = document.createElement('div')
+      element.textContent = 'test'
+      return announceFromElement(element, {delayMs})
+    }
+
+    function getLiveRegion() {
+      return document.querySelector('live-region') as LiveRegionElement
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.stubEnv('NODE_ENV', 'production')
+    })
+
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    test('waits for registration and delivery before completing', async () => {
+      const completed = vi.fn()
+      const announcement = startAnnouncement()
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(149)
+      expect(completed).not.toHaveBeenCalled()
+      expect(getLiveRegion().getMessage()).toBe('')
+
+      await vi.advanceTimersByTimeAsync(1)
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+      expect(getLiveRegion().getMessage()).toBe('test')
+    })
+
+    test('completes without delivering when canceled before registration', async () => {
+      const completed = vi.fn()
+      const announcement = startAnnouncement()
+      void announcement.then(completed)
+
+      announcement.cancel()
+      await vi.runAllTimersAsync()
+      await announcement
+
+      expect(completed).toHaveBeenCalledOnce()
+      expect(getLiveRegion().getMessage()).toBe('')
+    })
+
+    test('completes without delivering when a delayed message is canceled after registration', async () => {
+      const completed = vi.fn()
+      const announcement = startAnnouncement(1000)
+      void announcement.then(completed)
+
+      await vi.advanceTimersByTimeAsync(500)
+      expect(completed).not.toHaveBeenCalled()
+
+      announcement.cancel()
+      await announcement
+      expect(completed).toHaveBeenCalledOnce()
+
+      await vi.runAllTimersAsync()
+      expect(getLiveRegion().getMessage()).toBe('')
     })
   })
 })

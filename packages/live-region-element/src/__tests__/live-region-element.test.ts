@@ -236,4 +236,17 @@ describe('live-region-element', () => {
     liveRegion.announce('test2')
     expect(liveRegion.getMessage('polite')).toBe('test2')
   })
+
+  test('clear() completes pending announcements without delivering them', async () => {
+    const delayed = liveRegion.announce('delayed', {delayMs: 1000})
+    const completed = vi.fn()
+    void delayed.then(completed)
+
+    liveRegion.clear()
+    await delayed
+
+    expect(completed).toHaveBeenCalledOnce()
+    vi.runAllTimers()
+    expect(liveRegion.getMessage('polite')).toBe('')
+  })
 })
