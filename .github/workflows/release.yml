@@ -35,7 +35,7 @@ jobs:
         run: npm ci
       - name: Create release pull request or publish to npm
         id: changesets
-        uses: changesets/action@v2.1.2
+        uses: changesets/action@v2.2.0
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           pr-title: Release tracking
