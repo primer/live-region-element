@@ -72,6 +72,8 @@ The `live-region` custom element includes support for [Declarative Shadow DOM](h
 
 In addition, a `templateContent` export is available through the package which can be used alongside `<template shadowrootmode="open">` to support this feature.
 
+If your Content Security Policy blocks inline styles, omit the `<style>` block from the example above. The element applies its own stylesheet when it upgrades in browsers that support `adoptedStyleSheets`. To hide the region before upgrade or in older browsers, put the same declarations in an allowed external stylesheet using `live-region` instead of `:host`. The `templateContent` export includes an inline style.
+
 ### Delaying announcements
 
 Both `announce` and `announceFromElement` provide support for announcing

@@ -70,10 +70,21 @@ class LiveRegionElement extends HTMLElement {
   constructor() {
     super()
 
-    if (!this.shadowRoot) {
-      const template = getTemplate()
-      const shadowRoot = this.attachShadow({mode: 'open'})
-      shadowRoot.appendChild(template.content.cloneNode(true))
+    const existingRoot = this.shadowRoot
+    const root = existingRoot ?? this.attachShadow({mode: 'open'})
+    if (!existingRoot) {
+      root.appendChild(getTemplate().content.cloneNode(true))
+    }
+
+    const Sheet = this.ownerDocument.defaultView?.CSSStyleSheet
+    if ('adoptedStyleSheets' in root && typeof Sheet?.prototype.replaceSync === 'function') {
+      const sheet = new Sheet()
+      sheet.replaceSync(visuallyHiddenStyles)
+      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+    } else if (!root.querySelector('style')) {
+      const style = document.createElement('style')
+      style.textContent = visuallyHiddenStyles
+      root.prepend(style)
     }
 
     this.#pending = false
@@ -280,10 +291,6 @@ function getTemplate() {
     return template
   }
   template = document.createElement('template')
-
-  const style = document.createElement('style')
-  style.textContent = visuallyHiddenStyles
-  template.content.appendChild(style)
 
   for (const politeness of ['polite', 'assertive'] as const) {
     const container = document.createElement('div')

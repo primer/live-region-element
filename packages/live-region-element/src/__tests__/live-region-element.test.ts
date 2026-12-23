@@ -4,6 +4,12 @@ import {Ordering} from '../order'
 import {Deferred} from '../Deferred'
 import '../define'
 
+test('visually hides announcements without an inline style element', () => {
+  const root = document.createElement('live-region').shadowRoot
+  expect(root?.querySelector('style')).toBeNull()
+  expect(root?.adoptedStyleSheets[0]?.cssRules[0]?.cssText).toContain('clip-path: inset(50%)')
+})
+
 test('creates and announces from the shadow root when Trusted Types blocks HTML parsing', () => {
   const innerHTMLDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')
   expect(innerHTMLDescriptor?.set).toBeDefined()
@@ -18,7 +24,6 @@ test('creates and announces from the shadow root when Trusted Types blocks HTML 
     const liveRegion = document.createElement('live-region') as LiveRegionElement
     liveRegion.delay = 0
 
-    expect(liveRegion.shadowRoot?.querySelector('style')?.textContent).toContain('clip-path: inset(50%)')
     expect(liveRegion.shadowRoot?.getElementById('polite')?.getAttribute('aria-live')).toBe('polite')
     expect(liveRegion.shadowRoot?.getElementById('polite')?.getAttribute('aria-atomic')).toBe('true')
     expect(liveRegion.shadowRoot?.getElementById('assertive')?.getAttribute('aria-live')).toBe('assertive')
