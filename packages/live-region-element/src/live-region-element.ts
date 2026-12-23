@@ -76,26 +76,18 @@ class LiveRegionElement extends HTMLElement {
       root.appendChild(getTemplate().content.cloneNode(true))
     }
 
-    // A CSP-blocked declarative style is still in the DOM but has no sheet.
-    const existingStyle = existingRoot?.querySelector('style')
-    if (!existingStyle?.sheet) {
-      const Sheet = this.ownerDocument.defaultView?.CSSStyleSheet
-      if ('adoptedStyleSheets' in root && typeof Sheet?.prototype.replaceSync === 'function') {
-        const sheet = new Sheet()
-        sheet.replaceSync(visuallyHiddenStyles)
-        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
-      } else if (!existingStyle) {
-        const style = document.createElement('style')
-        style.textContent = visuallyHiddenStyles
-        root.prepend(style)
-      }
-    }
+    applyHiddenStyles(root)
 
     this.#pending = false
     this.#timeoutId = null
     this.#queue = new MinHeap({
       compareFn: compareMessages,
     })
+  }
+
+  adoptedCallback() {
+    // Moving between documents clears constructed stylesheets.
+    if (this.shadowRoot) applyHiddenStyles(this.shadowRoot)
   }
 
   /**
@@ -289,6 +281,23 @@ const templateContent = `
 <div id="polite" aria-live="polite" aria-atomic="true"></div>
 <div id="assertive" aria-live="assertive" aria-atomic="true"></div>
 `
+
+function applyHiddenStyles(root: ReturnType<HTMLElement['attachShadow']>) {
+  const styles = Array.from(root.querySelectorAll('style'))
+  // A CSP-blocked style remains in the DOM but has no sheet.
+  if (styles.length && styles.every(style => style.sheet)) return
+
+  const Sheet = root.ownerDocument.defaultView?.CSSStyleSheet
+  if ('adoptedStyleSheets' in root && typeof Sheet?.prototype.replaceSync === 'function') {
+    const sheet = new Sheet()
+    sheet.replaceSync(visuallyHiddenStyles)
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+  } else if (!styles.length) {
+    const style = root.ownerDocument.createElement('style')
+    style.textContent = visuallyHiddenStyles
+    root.prepend(style)
+  }
+}
 
 function getTemplate() {
   if (template) {

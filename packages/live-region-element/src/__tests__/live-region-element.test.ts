@@ -28,6 +28,64 @@ test('preserves a working shadow stylesheet on upgrade', () => {
   }
 })
 
+test.each(['missing', 'blocked', 'mixed'])('keeps existing content when upgrading with %s styles', scenario => {
+  const name = `${scenario}-live-region`
+  const host = document.createElement(name)
+  const root = host.attachShadow({mode: 'open'})
+  const polite = document.createElement('div')
+  polite.id = 'polite'
+  root.append(polite)
+  const original = new window.CSSStyleSheet()
+  root.adoptedStyleSheets = [original]
+  if (scenario === 'mixed') root.append(document.createElement('style'))
+  if (scenario !== 'missing') {
+    const blocked = document.createElement('style')
+    Object.defineProperty(blocked, 'sheet', {value: null})
+    root.append(blocked)
+  }
+  document.body.append(host)
+  try {
+    const children = Array.from(root.children)
+    customElements.define(name, class extends LiveRegionElement {})
+    expect(Array.from(root.children)).toEqual(children)
+    expect(root.getElementById('polite')).toBe(polite)
+    expect(root.adoptedStyleSheets[0]).toBe(original)
+    expect(root.adoptedStyleSheets[1]?.cssRules[0]?.cssText).toContain('clip-path: inset(50%)')
+  } finally {
+    host.remove()
+  }
+})
+
+test('restores the hiding sheet after moving into an iframe', () => {
+  const frame = document.createElement('iframe')
+  document.body.append(frame)
+  try {
+    const host = document.createElement('live-region')
+    const root = host.shadowRoot
+    if (!root || !frame.contentDocument) throw new Error('Missing shadow root or iframe document')
+    // Simulate the browser clearing document-bound sheets during adoption.
+    root.adoptedStyleSheets = []
+    frame.contentDocument.body.append(host)
+    expect(root.adoptedStyleSheets[0]?.cssRules[0]?.cssText).toContain('clip-path: inset(50%)')
+  } finally {
+    frame.remove()
+  }
+})
+
+test('falls back to one inline style without constructable stylesheet support', () => {
+  const replaceSync = window.CSSStyleSheet.prototype.replaceSync
+  try {
+    Object.defineProperty(window.CSSStyleSheet.prototype, 'replaceSync', {value: undefined})
+    const host = document.createElement('live-region')
+    const root = host.shadowRoot
+    expect(root?.querySelector('style')?.textContent).toContain('clip-path: inset(50%)')
+    host.adoptedCallback()
+    expect(root?.querySelectorAll('style')).toHaveLength(1)
+  } finally {
+    Object.defineProperty(window.CSSStyleSheet.prototype, 'replaceSync', {value: replaceSync})
+  }
+})
+
 test('creates and announces from the shadow root when Trusted Types blocks HTML parsing', () => {
   const innerHTMLDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')
   expect(innerHTMLDescriptor?.set).toBeDefined()
