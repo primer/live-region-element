@@ -70,17 +70,24 @@ class LiveRegionElement extends HTMLElement {
   constructor() {
     super()
 
-    if (!this.shadowRoot) {
-      const template = getTemplate()
-      const shadowRoot = this.attachShadow({mode: 'open'})
-      shadowRoot.appendChild(template.content.cloneNode(true))
+    const existingRoot = this.shadowRoot
+    const root = existingRoot ?? this.attachShadow({mode: 'open'})
+    if (!existingRoot) {
+      root.appendChild(getTemplate().content.cloneNode(true))
     }
+
+    applyHiddenStyles(root)
 
     this.#pending = false
     this.#timeoutId = null
     this.#queue = new MinHeap({
       compareFn: compareMessages,
     })
+  }
+
+  adoptedCallback() {
+    // Moving between documents clears constructed stylesheets.
+    if (this.shadowRoot) applyHiddenStyles(this.shadowRoot)
   }
 
   /**
@@ -275,15 +282,28 @@ const templateContent = `
 <div id="assertive" aria-live="assertive" aria-atomic="true"></div>
 `
 
+function applyHiddenStyles(root: ReturnType<HTMLElement['attachShadow']>) {
+  const styles = Array.from(root.querySelectorAll('style'))
+  // A CSP-blocked style remains in the DOM but has no sheet.
+  if (styles.length && styles.every(style => style.sheet)) return
+
+  const Sheet = root.ownerDocument.defaultView?.CSSStyleSheet
+  if ('adoptedStyleSheets' in root && typeof Sheet?.prototype.replaceSync === 'function') {
+    const sheet = new Sheet()
+    sheet.replaceSync(visuallyHiddenStyles)
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+  } else if (!styles.length) {
+    const style = root.ownerDocument.createElement('style')
+    style.textContent = visuallyHiddenStyles
+    root.prepend(style)
+  }
+}
+
 function getTemplate() {
   if (template) {
     return template
   }
   template = document.createElement('template')
-
-  const style = document.createElement('style')
-  style.textContent = visuallyHiddenStyles
-  template.content.appendChild(style)
 
   for (const politeness of ['polite', 'assertive'] as const) {
     const container = document.createElement('div')
