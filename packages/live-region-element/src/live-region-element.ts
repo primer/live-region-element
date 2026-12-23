@@ -76,15 +76,19 @@ class LiveRegionElement extends HTMLElement {
       root.appendChild(getTemplate().content.cloneNode(true))
     }
 
-    const Sheet = this.ownerDocument.defaultView?.CSSStyleSheet
-    if ('adoptedStyleSheets' in root && typeof Sheet?.prototype.replaceSync === 'function') {
-      const sheet = new Sheet()
-      sheet.replaceSync(visuallyHiddenStyles)
-      root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
-    } else if (!root.querySelector('style')) {
-      const style = document.createElement('style')
-      style.textContent = visuallyHiddenStyles
-      root.prepend(style)
+    // A CSP-blocked declarative style is still in the DOM but has no sheet.
+    const existingStyle = existingRoot?.querySelector('style')
+    if (!existingStyle?.sheet) {
+      const Sheet = this.ownerDocument.defaultView?.CSSStyleSheet
+      if ('adoptedStyleSheets' in root && typeof Sheet?.prototype.replaceSync === 'function') {
+        const sheet = new Sheet()
+        sheet.replaceSync(visuallyHiddenStyles)
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+      } else if (!existingStyle) {
+        const style = document.createElement('style')
+        style.textContent = visuallyHiddenStyles
+        root.prepend(style)
+      }
     }
 
     this.#pending = false

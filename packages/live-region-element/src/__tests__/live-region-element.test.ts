@@ -10,6 +10,24 @@ test('visually hides announcements without an inline style element', () => {
   expect(root?.adoptedStyleSheets[0]?.cssRules[0]?.cssText).toContain('clip-path: inset(50%)')
 })
 
+test('preserves a working shadow stylesheet on upgrade', () => {
+  const host = document.createElement('prestyled-live-region')
+  const root = host.attachShadow({mode: 'open'})
+  const style = document.createElement('style')
+  style.textContent = ':host { clip-path: inset(50%) }'
+  root.append(style)
+  document.body.append(host)
+  try {
+    expect(style.sheet).not.toBeNull()
+    customElements.define('prestyled-live-region', class extends LiveRegionElement {})
+    expect(host).toBeInstanceOf(LiveRegionElement)
+    expect(root.adoptedStyleSheets).toHaveLength(0)
+    expect(root.querySelectorAll('style')).toHaveLength(1)
+  } finally {
+    host.remove()
+  }
+})
+
 test('creates and announces from the shadow root when Trusted Types blocks HTML parsing', () => {
   const innerHTMLDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')
   expect(innerHTMLDescriptor?.set).toBeDefined()
