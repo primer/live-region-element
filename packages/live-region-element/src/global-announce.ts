@@ -18,22 +18,7 @@ type GlobalAnnounceOptions = AnnounceOptions & {
  * level
  */
 export function announce(message: string, options: GlobalAnnounceOptions = {}): Cancelable<Promise<void>> {
-  let liveRegion = findLiveRegion(options.from)
-  if (!liveRegion) {
-    liveRegion = document.createElement('live-region') as LiveRegionElement
-    if (options.appendTo) {
-      options.appendTo.appendChild(liveRegion)
-    } else {
-      const container = getLiveRegionContainer(options.from)
-      container.appendChild(liveRegion)
-    }
-
-    return process.env.NODE_ENV === 'test'
-      ? announceOnLiveRegion(liveRegion, message, options)
-      : announceAfterRegistration(() => announceOnLiveRegion(liveRegion!, message, options))
-  }
-
-  return announceOnLiveRegion(liveRegion, message, options)
+  return withLiveRegion(options, liveRegion => announceOnLiveRegion(liveRegion, message, options))
 }
 
 /**
@@ -44,22 +29,7 @@ export function announceFromElement(
   element: HTMLElement,
   options: GlobalAnnounceOptions = {},
 ): Cancelable<Promise<void>> {
-  let liveRegion = findLiveRegion(options.from)
-  if (!liveRegion) {
-    liveRegion = document.createElement('live-region')
-    if (options.appendTo) {
-      options.appendTo.appendChild(liveRegion)
-    } else {
-      const container = getLiveRegionContainer(options.from)
-      container.appendChild(liveRegion)
-    }
-
-    return process.env.NODE_ENV === 'test'
-      ? announceElementOnLiveRegion(liveRegion, element, options)
-      : announceAfterRegistration(() => announceElementOnLiveRegion(liveRegion!, element, options))
-  }
-
-  return announceElementOnLiveRegion(liveRegion, element, options)
+  return withLiveRegion(options, liveRegion => announceElementOnLiveRegion(liveRegion, element, options))
 }
 
 function announceOnLiveRegion(
@@ -113,13 +83,38 @@ async function waitForAnnouncement(value: unknown): Promise<void> {
   await value
 }
 
-function announceAfterRegistration(announce: () => Cancelable<Promise<void>>): Cancelable<Promise<void>> {
+// Calls made while a new region registers must wait on the same promise so
+// they reach the region in call order, even when the first call is canceled.
+const registrations = new WeakMap<LiveRegionElement, Promise<unknown>>()
+
+function withLiveRegion(
+  options: GlobalAnnounceOptions,
+  deliver: (region: LiveRegionElement) => Cancelable<Promise<void>>,
+): Cancelable<Promise<void>> {
+  const existing = findLiveRegion(options.from)
+  const region = existing ?? document.createElement('live-region')
+  if (!existing) {
+    const container = options.appendTo ?? getLiveRegionContainer(options.from)
+    container.appendChild(region)
+    if (process.env.NODE_ENV !== 'test') {
+      registrations.set(
+        region,
+        wait(REGISTER_WAIT_MS).then(() => registrations.delete(region)),
+      )
+    }
+  }
+
+  const registration = registrations.get(region)
+  if (!registration) {
+    return deliver(region)
+  }
+
   let canceled = false
   let announcement: Cancelable<Promise<void>> | null = null
 
-  const promise = wait(REGISTER_WAIT_MS).then(async () => {
+  const promise = registration.then(async () => {
     if (!canceled) {
-      announcement = announce()
+      announcement = deliver(region)
       await announcement
     }
   })

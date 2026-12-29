@@ -373,6 +373,38 @@ describe('Global announcements', () => {
       vi.unstubAllEnvs()
     })
 
+    test('shares the registration wait with later announcements in call order', async () => {
+      const first = startAnnouncement()
+      const region = getLiveRegion()
+      const deliver = vi.spyOn(region, 'announce')
+
+      await vi.advanceTimersByTimeAsync(100)
+      const second = announce('second')
+      const element = document.createElement('span')
+      element.textContent = 'third'
+      const third = announceFromElement(element)
+
+      await vi.advanceTimersByTimeAsync(49)
+      expect(deliver).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(deliver.mock.calls.map(([message]) => message)).toEqual(['test', 'second', 'third'])
+      await vi.runAllTimersAsync()
+      await Promise.all([first, second, third])
+    })
+
+    test('canceling the first message leaves the registration wait intact', async () => {
+      const first = startAnnouncement()
+      const second = announce('second')
+      first.cancel()
+
+      await vi.advanceTimersByTimeAsync(149)
+      expect(getLiveRegion().getMessage()).toBe('')
+      await vi.advanceTimersByTimeAsync(1)
+      await Promise.all([first, second])
+      expect(getLiveRegion().getMessage()).toBe('second')
+    })
+
     test('waits for registration and delivery before completing', async () => {
       const completed = vi.fn()
       const announcement = startAnnouncement()
