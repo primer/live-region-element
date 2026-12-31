@@ -19,7 +19,7 @@
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "cross-env": "^10.1.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.7",
     "typescript": "^6.0.3"
   }
 }
